@@ -26,6 +26,7 @@
     "security"
   ],
   "review_guidelines": [],
+  "review_max_rounds": 3,
   "connector": "off",
   "gate": "required",
   "findings_owner": "session",
@@ -53,5 +54,10 @@
   "ci_max_attempts": 6,
   "ci_oscillation_n": 3,
   "ci_wait_cap_minutes": 30,
-  "render_hash": "a96e7f91bcb8"
+  "policy_checks": [
+    "test-integrity",
+    "diff-size",
+    "file-growth"
+  ],
+  "render_hash": "fc39cdfcc04a"
 }

@@ -9,6 +9,7 @@
     "ORCH_REVIEW_LOGINS": "bisskar",
     "ORCH_REVIEW_LENSES": "correctness,security",
     "ORCH_REVIEW_GUIDELINES": "[]",
+    "ORCH_REVIEW_MAX_ROUNDS": "3",
     "ORCH_CONNECTOR": "off",
     "ORCH_GATE": "required",
     "ORCH_FINDINGS_OWNER": "session",
@@ -33,7 +34,8 @@
     "ORCH_CI_WAIT_CAP_MINUTES": "30",
     "ORCH_REPO": "bisskar/arktis-agent",
     "ORCH_BRANCH_PATTERN": "^(feature|fix|chore)/",
-    "ORCH_RENDER": "a96e7f91bcb8"
+    "ORCH_RENDER": "fc39cdfcc04a",
+    "ORCH_POLICY_CHECKS": "test-integrity|diff-size|file-growth"
   },
   "enabledPlugins": {
     "core@orch": true,
