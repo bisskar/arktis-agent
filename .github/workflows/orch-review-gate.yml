@@ -1,4 +1,4 @@
-# rendered by orch from projects/arktis-agent.yaml (render fc39cdfcc04a); do not edit, change the manifest and re-run orch render
+# rendered by orch from projects/arktis-agent.yaml (render d3111a5a8c9d); do not edit, change the manifest and re-run orch render
 #
 # The CI mirror of the merge gate. The decision is lib/gate-query.ts in the
 # marketplace, the same call the merge hook makes; this job publishes it as a
@@ -46,7 +46,8 @@ permissions:
   issues: write
   statuses: write
 jobs:
-  review-gate:
+  gate-mirror:
+    name: orch gate mirror
     if: github.event_name != 'issue_comment' || github.event.issue.pull_request
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -60,7 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bisskar/ai_orchestrator
-          ref: 683d79fce7a6248a27432e38d54517b6b9433e21 # plugins/gate@0.2.18, the release this repo installs; tags are never moved, commits cannot be
+          ref: 805ae5eac58d607072dddbc4330c2774bb92e092 # plugins/gate@0.2.19, the release this repo installs; tags are never moved, commits cannot be
           path: .orch
           token: ${{ secrets.ORCH_TOKEN }}
           persist-credentials: false
