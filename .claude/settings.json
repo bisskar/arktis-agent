@@ -34,8 +34,9 @@
     "ORCH_CI_WAIT_CAP_MINUTES": "30",
     "ORCH_REPO": "bisskar/arktis-agent",
     "ORCH_BRANCH_PATTERN": "^(feature|fix|chore)/",
-    "ORCH_RENDER": "fc39cdfcc04a",
-    "ORCH_POLICY_CHECKS": "test-integrity|diff-size|file-growth"
+    "ORCH_RENDER": "d3111a5a8c9d",
+    "ORCH_POLICY_CHECKS": "test-integrity|diff-size|file-growth",
+    "ORCH_CI_WORKFLOWS": "CI"
   },
   "enabledPlugins": {
     "core@orch": true,

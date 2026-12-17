@@ -59,5 +59,8 @@
     "diff-size",
     "file-growth"
   ],
-  "render_hash": "fc39cdfcc04a"
+  "ci_workflows": [
+    "CI"
+  ],
+  "render_hash": "d3111a5a8c9d"
 }
