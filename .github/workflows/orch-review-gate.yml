@@ -61,7 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bisskar/ai_orchestrator
-          ref: 805ae5eac58d607072dddbc4330c2774bb92e092 # plugins/gate@0.2.19, the release this repo installs; tags are never moved, commits cannot be
+          ref: 26992ffb26573cb7829c4e19087fc77fb5e48377 # plugins/gate@0.2.20, the release this repo installs; tags are never moved, commits cannot be
           path: .orch
           token: ${{ secrets.ORCH_TOKEN }}
           persist-credentials: false
