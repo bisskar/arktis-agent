@@ -1,4 +1,4 @@
-# rendered by orch from projects/arktis-agent.yaml (render d3111a5a8c9d); do not edit, change the manifest and re-run orch render
+# rendered by orch from projects/arktis-agent.yaml (render 5af4f1803654); do not edit, change the manifest and re-run orch render
 #
 # The CI mirror of the merge gate. The decision is lib/gate-query.ts in the
 # marketplace, the same call the merge hook makes; this job publishes it as a
@@ -61,7 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bisskar/ai_orchestrator
-          ref: 79d995308eee7a0dc3336291e1dc2d9817095030 # plugins/gate@0.2.22, the release this repo installs; tags are never moved, commits cannot be
+          ref: main # follows the marketplace's main by owner decision: no pin, no pin PR; a bad change is fixed forward
           path: .orch
           token: ${{ secrets.ORCH_TOKEN }}
           persist-credentials: false
