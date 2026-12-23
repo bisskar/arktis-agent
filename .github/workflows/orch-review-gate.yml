@@ -1,4 +1,4 @@
-# rendered by orch from projects/arktis-agent.yaml (render 8ef1c49b5611); do not edit, change the manifest and re-run orch render
+# rendered by orch from projects/arktis-agent.yaml (render 0cd8e3e18aaa); do not edit, change the manifest and re-run orch render
 #
 # The CI mirror of the merge gate. The decision is lib/gate-query.ts in the
 # marketplace, the same call the merge hook makes; this job publishes it as a
@@ -35,10 +35,13 @@ on:
     types: [completed]
   schedule:
     - cron: '*/5 * * * *'
-# A CI completion carries no pull request number. Keyed by its head, it cancels
-# only an earlier evaluation of the same head, never another one or the sweep.
+# Only a `pull_request_target` run leaves its check on the pull request's head,
+# and a cancelled one stays red there. Its group is its own run id, so no run
+# ever cancels it, running or pending. The others cancel an earlier run of the
+# same scope: a comment's pull request, a CI completion's head, the sweep.
+# Runs that overlap are reconciled by lib/gate-ci.ts, not by these groups.
 concurrency:
-  group: review-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha || 'sweep' }}
+  group: review-gate-${{ github.event.issue.number || github.event.workflow_run.head_sha || github.event.schedule && 'sweep' || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
