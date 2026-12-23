@@ -62,5 +62,8 @@
   "ci_workflows": [
     "CI"
   ],
-  "render_hash": "d3111a5a8c9d"
+  "audit_checks": [
+    "govulncheck"
+  ],
+  "render_hash": "8ef1c49b5611"
 }
