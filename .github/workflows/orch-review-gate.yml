@@ -1,4 +1,4 @@
-# rendered by orch from projects/arktis-agent.yaml (render 5af4f1803654); do not edit, change the manifest and re-run orch render
+# rendered by orch from projects/arktis-agent.yaml (render 8ef1c49b5611); do not edit, change the manifest and re-run orch render
 #
 # The CI mirror of the merge gate. The decision is lib/gate-query.ts in the
 # marketplace, the same call the merge hook makes; this job publishes it as a
@@ -35,8 +35,10 @@ on:
     types: [completed]
   schedule:
     - cron: '*/5 * * * *'
+# A CI completion carries no pull request number. Keyed by its head, it cancels
+# only an earlier evaluation of the same head, never another one or the sweep.
 concurrency:
-  group: review-gate-${{ github.event.pull_request.number || github.event.issue.number || 'sweep' }}
+  group: review-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha || 'sweep' }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -79,9 +81,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -eu
           case "$PR" in
             ''|*[!0-9]*) [ -z "$PR" ] || { echo "pr must be a number, got: $PR" >&2; exit 1; } ;;
           esac
-          bun .orch/lib/gate-ci.ts $PR
+          case "$HEAD_SHA" in
+            '') bun .orch/lib/gate-ci.ts $PR; exit ;;
+            *[!0-9a-f]*) echo "head must be a full commit SHA" >&2; exit 1 ;;
+          esac
+          [ "${#HEAD_SHA}" -eq 40 ] || { echo "head must be a full commit SHA" >&2; exit 1; }
+          bun .orch/lib/gate-ci.ts --head "$HEAD_SHA"
