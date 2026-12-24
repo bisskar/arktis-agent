@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"regexp"
 	"sync"
 	"time"
 
@@ -104,6 +105,11 @@ func NewManager(cfg Config) *Manager {
 func execReplayPath(dir string) string { return dir + "/replay-exec.json" }
 func ptyReplayPath(dir string) string  { return dir + "/replay-pty.json" }
 
+// runMarkerRE bounds what may end up in a staged file name and in the
+// PowerShell stdin. The backend sends "arktis-run-<8 hex>"; the looser
+// pattern keeps the agent forward compatible.
+var runMarkerRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{3,39}$`)
+
 // HandleExec executes the command directly (no encoding) and sends the
 // result back. Commands are run in plain text so detection rules can see
 // them in process events. Intended to be called in a goroutine.
@@ -156,6 +162,20 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 		return
 	}
 
+	// Marker gate: a malformed run marker is refused before anything runs.
+	if msg.RunMarker != "" && !runMarkerRE.MatchString(msg.RunMarker) {
+		log.Printf("Rejecting exec request_id=%q: invalid run_marker", msg.RequestID)
+		const reason = "invalid run_marker"
+		_ = sender.Send(protocol.ExecResultMessage{
+			Type:       "exec_result",
+			RequestID:  msg.RequestID,
+			Stderr:     reason,
+			StderrSafe: reason,
+			ExitCode:   400,
+		})
+		return
+	}
+
 	// Capacity gate: refuse rather than queue when at the configured limit.
 	select {
 	case m.execSem <- struct{}{}:
@@ -197,6 +217,7 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 		ElevationRequired: msg.ElevationRequired,
 		TimeoutSeconds:    msg.TimeoutSeconds,
 		Command:           msg.Command,
+		RunMarker:         msg.RunMarker,
 	})
 
 	res, err := executor.ExecuteCommand(executor.ExecRequest{
@@ -207,6 +228,7 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 		ElevationRequired:  msg.ElevationRequired,
 		TimeoutSeconds:     msg.TimeoutSeconds,
 		SilencePreferences: msg.SilencePreferences,
+		RunMarker:          msg.RunMarker,
 	})
 	if err != nil {
 		log.Printf("Command execution error (request_id=%q): %v", msg.RequestID, err)
@@ -223,6 +245,9 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 		StderrTruncated: res.StderrTruncated,
 		ExitCode:        res.ExitCode,
 		DurationSeconds: res.DurationSeconds,
+		StartedAt:       hostTimestamp(res.StartedAt),
+		FinishedAt:      hostTimestamp(res.FinishedAt),
+		Pid:             res.Pid,
 	}
 
 	m.audit.LogExecResult(audit.ExecResult{
@@ -238,6 +263,15 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 	if err := sender.Send(out); err != nil {
 		log.Printf("Failed to send exec result (request_id=%q): %v", msg.RequestID, err)
 	}
+}
+
+// hostTimestamp formats t for the wire. The zero time (no process was
+// started) becomes "", which the JSON encoder omits.
+func hostTimestamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // ptyPlaceholder marks a session_id slot as reserved while NewPtySession

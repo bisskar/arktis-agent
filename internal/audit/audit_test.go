@@ -163,6 +163,50 @@ func TestLoggerChainSurvivesIntactVerification(t *testing.T) {
 	}
 }
 
+func TestLoggerRecordsAndChainsRunMarker(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	keyPath := filepath.Join(dir, "audit.key")
+	l, err := Open(Options{Path: path, ChainKeyPath: keyPath})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	l.LogExecRequest(ExecRequest{RequestID: "r1", Command: "x"})
+	l.LogExecRequest(ExecRequest{RequestID: "r2", Command: "x", RunMarker: "arktis-run-1a2b3c4d"})
+	_ = l.Close()
+
+	lines := readLines(t, path)
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(lines))
+	}
+	if _, present := lines[0]["run_marker"]; present {
+		t.Errorf("run_marker must be omitted when empty")
+	}
+	if lines[1]["run_marker"] != "arktis-run-1a2b3c4d" {
+		t.Errorf("run_marker = %v", lines[1]["run_marker"])
+	}
+
+	key, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatalf("read key: %v", err)
+	}
+	if bad, err := Verify(path, key); err != nil || bad != 0 {
+		t.Errorf("Verify on intact chain: bad=%d err=%v", bad, err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	tampered := strings.Replace(string(raw), "1a2b3c4d", "deadbeef", 1)
+	if err := os.WriteFile(path, []byte(tampered), 0o600); err != nil {
+		t.Fatalf("rewrite log: %v", err)
+	}
+	if bad, err := Verify(path, key); bad != 2 || err == nil {
+		t.Errorf("Verify after marker change: bad=%d err=%v (want bad=2)", bad, err)
+	}
+}
+
 func TestLoggerConcurrentLinesAreAtomic(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

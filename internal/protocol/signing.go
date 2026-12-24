@@ -14,8 +14,11 @@ const SigVersion = "arktis-agent-msg-v1"
 // agent verifies) for an ExecMessage. The fields are joined with newlines
 // in a fixed order; any drift between sender and verifier surfaces as a
 // signature mismatch.
+//
+// A run marker is appended only when present, so the input of a message
+// without one is byte-identical to protocol v1.
 func SigInputExec(m *ExecMessage) []byte {
-	return []byte(fmt.Sprintf(
+	input := fmt.Sprintf(
 		"%s\nexec\n%s\n%s\n%s\n%s\n%s",
 		SigVersion,
 		m.SignedAt,
@@ -23,7 +26,11 @@ func SigInputExec(m *ExecMessage) []byte {
 		m.ExecutorName,
 		strconv.FormatBool(m.ElevationRequired),
 		m.Command,
-	))
+	)
+	if m.RunMarker != "" {
+		input += "\nrun_marker\n" + m.RunMarker
+	}
+	return []byte(input)
 }
 
 // SigInputPtyOpen returns the canonical bytes a backend signs (and the

@@ -118,6 +118,7 @@ type ExecRequest struct {
 	ElevationRequired bool
 	TimeoutSeconds    int
 	Command           string // hashed unless Logger.includeCommand
+	RunMarker         string // omitted from the record when empty
 }
 
 // ExecResult records the outcome of an exec command.
@@ -156,6 +157,9 @@ func (l *Logger) LogExecRequest(r ExecRequest) {
 		"executor":           r.Executor,
 		"elevation_required": r.ElevationRequired,
 		"timeout_seconds":    r.TimeoutSeconds,
+	}
+	if r.RunMarker != "" {
+		rec["run_marker"] = r.RunMarker
 	}
 	if l.includeCommand {
 		rec["command"] = r.Command

@@ -1,7 +1,6 @@
 package executor
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -24,6 +23,7 @@ type ExecRequest struct {
 	ElevationRequired  bool
 	TimeoutSeconds     int
 	SilencePreferences bool
+	RunMarker          string // optional; the caller must have validated it
 }
 
 // ExecResult is the outcome of running a backend-issued command.
@@ -34,6 +34,12 @@ type ExecResult struct {
 	StderrTruncated bool
 	ExitCode        int
 	DurationSeconds float64
+
+	// Host clock, UTC. Both times are zero and Pid is 0 when no process
+	// was started.
+	StartedAt  time.Time
+	FinishedAt time.Time
+	Pid        int
 }
 
 // ExecuteCommand runs a command through the specified shell WITHOUT encoding.
@@ -70,22 +76,22 @@ func ExecuteCommand(req ExecRequest) (ExecResult, error) {
 
 	switch strings.ToLower(req.ExecutorName) {
 	case "powershell":
-		cmd = buildPowerShellCmd(cmdCtx, req.Command, req.SilencePreferences)
+		cmd = buildPowerShellCmd(cmdCtx, req.Command, req.RunMarker, req.SilencePreferences)
 
 	case "command_prompt":
-		cmd, tmpFile, err = buildCmdPromptCmd(cmdCtx, req.ScriptsDir, req.Command)
+		cmd, tmpFile, err = buildCmdPromptCmd(cmdCtx, req.ScriptsDir, req.Command, req.RunMarker)
 		if err != nil {
 			return ExecResult{ExitCode: 1}, fmt.Errorf("stage cmd script: %w", err)
 		}
 
 	case "bash":
-		cmd, tmpFile, err = buildShellCmd(cmdCtx, req.ScriptsDir, req.Command, "/bin/bash", req.ElevationRequired)
+		cmd, tmpFile, err = buildShellCmd(cmdCtx, req.ScriptsDir, req.Command, req.RunMarker, "/bin/bash", req.ElevationRequired)
 		if err != nil {
 			return ExecResult{ExitCode: 1}, fmt.Errorf("stage bash script: %w", err)
 		}
 
 	case "sh":
-		cmd, tmpFile, err = buildShellCmd(cmdCtx, req.ScriptsDir, req.Command, "/bin/sh", req.ElevationRequired)
+		cmd, tmpFile, err = buildShellCmd(cmdCtx, req.ScriptsDir, req.Command, req.RunMarker, "/bin/sh", req.ElevationRequired)
 		if err != nil {
 			return ExecResult{ExitCode: 1}, fmt.Errorf("stage sh script: %w", err)
 		}
@@ -109,39 +115,29 @@ func ExecuteCommand(req ExecRequest) (ExecResult, error) {
 	// is deliberately excluded so a backend-issued `env` can't exfiltrate it.
 	cmd.Env = minimalEnv()
 
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
+	run := runProcess(cmdCtx, cmd)
 
-	start := time.Now()
-	runErr := cmd.Run()
-	duration := time.Since(start).Seconds()
-
-	stdout, stdoutTruncated := truncate(stdoutBuf.String(), maxOutputBytes)
-	stderr, stderrTruncated := truncate(stderrBuf.String(), maxOutputBytes)
+	stdout, stdoutTruncated := truncate(run.stdout, maxOutputBytes)
+	stderr, stderrTruncated := truncate(run.stderr, maxOutputBytes)
 
 	res := ExecResult{
 		Stdout:          stdout,
 		Stderr:          stderr,
 		StdoutTruncated: stdoutTruncated,
 		StderrTruncated: stderrTruncated,
-		DurationSeconds: duration,
+		ExitCode:        run.exitCode,
+		DurationSeconds: run.duration.Seconds(),
+		StartedAt:       run.startedAt,
+		FinishedAt:      run.finishedAt,
+		Pid:             run.pid,
 	}
 
-	if runErr != nil {
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
-			res.ExitCode = exitErr.ExitCode()
-		} else if cmdCtx.Err() == context.DeadlineExceeded {
-			res.ExitCode = 124
-			res.Stderr, res.StderrTruncated = truncate(res.Stderr+"\n[TIMEOUT] Command exceeded "+fmt.Sprintf("%d", timeoutSec)+"s limit", maxOutputBytes)
-			return res, fmt.Errorf("command timed out after %ds", timeoutSec)
-		} else {
-			res.ExitCode = 1
-			return res, fmt.Errorf("exec error: %w", runErr)
-		}
+	if run.timedOut {
+		// Appended after truncation, so a full stderr cannot cut it off.
+		res.Stderr += fmt.Sprintf("\n[TIMEOUT] Command exceeded %ds limit", timeoutSec)
+		return res, fmt.Errorf("command timed out after %ds", timeoutSec)
 	}
-
-	return res, nil
+	return res, run.err
 }
 
 // buildPowerShellCmd creates a PowerShell process that executes the command
@@ -164,7 +160,10 @@ func ExecuteCommand(req ExecRequest) (ExecResult, error) {
 // failures surface as non-zero exit. When true, the original
 // SilentlyContinue / Continue preamble is restored for atomics that
 // depend on the legacy behaviour.
-func buildPowerShellCmd(ctx context.Context, command string, silencePreferences bool) *exec.Cmd {
+//
+// A non-empty runMarker becomes the first stdin line, "# <marker>", ahead
+// of the preamble, so script block logging records it.
+func buildPowerShellCmd(ctx context.Context, command, runMarker string, silencePreferences bool) *exec.Cmd {
 	cmd := exec.CommandContext(ctx,
 		"powershell.exe",
 		"-NoProfile",
@@ -180,16 +179,29 @@ func buildPowerShellCmd(ctx context.Context, command string, silencePreferences 
 			"$ErrorActionPreference='Continue';\n"
 		fullScript = preamble + command
 	}
+	if runMarker != "" {
+		fullScript = "# " + runMarker + "\n" + fullScript
+	}
 	cmd.Stdin = strings.NewReader(fullScript)
 	return cmd
+}
+
+// scriptPattern returns the os.CreateTemp pattern for a staged script. The
+// file name shows up in process telemetry, so it carries the run marker
+// when there is one.
+func scriptPattern(runMarker, ext string) string {
+	if runMarker == "" {
+		runMarker = "arktis"
+	}
+	return runMarker + "-*" + ext
 }
 
 // buildCmdPromptCmd writes the command to a temp .bat file under scriptsDir
 // (created with mode 0600 + an unguessable suffix via os.CreateTemp) and
 // executes it with cmd.exe /c. The caller is responsible for removing the
 // returned path.
-func buildCmdPromptCmd(ctx context.Context, scriptsDir, command string) (*exec.Cmd, string, error) {
-	f, err := os.CreateTemp(scriptsDir, "arktis-*.bat")
+func buildCmdPromptCmd(ctx context.Context, scriptsDir, command, runMarker string) (*exec.Cmd, string, error) {
+	f, err := os.CreateTemp(scriptsDir, scriptPattern(runMarker, ".bat"))
 	if err != nil {
 		return nil, "", fmt.Errorf("create temp script: %w", err)
 	}
@@ -220,8 +232,8 @@ func buildCmdPromptCmd(ctx context.Context, scriptsDir, command string) (*exec.C
 // file avoids all escaping issues. Detection visibility is preserved
 // because each command inside the script spawns a child process with its
 // full command line visible to auditd/sysmon.
-func buildShellCmd(ctx context.Context, scriptsDir, command, shell string, elevationRequired bool) (*exec.Cmd, string, error) {
-	f, err := os.CreateTemp(scriptsDir, "arktis-*.sh")
+func buildShellCmd(ctx context.Context, scriptsDir, command, runMarker, shell string, elevationRequired bool) (*exec.Cmd, string, error) {
+	f, err := os.CreateTemp(scriptsDir, scriptPattern(runMarker, ".sh"))
 	if err != nil {
 		return nil, "", fmt.Errorf("create temp script: %w", err)
 	}

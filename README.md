@@ -176,6 +176,10 @@ arktis ALL=(root) NOPASSWD: /bin/bash /var/lib/arktis-agent/scripts/arktis-*.sh,
 Defaults!/bin/bash, /bin/sh env_reset
 ```
 
+The rule also covers scripts staged with an `arktis-run-<8 hex>` run
+marker (see [Protocol](#protocol)). A marker that does not start with
+`arktis-` needs its own entry.
+
 **Windows (managed service account — recommended):**
 
 Create a low-privilege local account (or a domain-managed service
@@ -234,6 +238,40 @@ backend.
 │              │  ──> heartbeat (15s)         │                  │
 └──────────────┘                              └──────────────────┘
 ```
+
+## Protocol
+
+Messages are JSON frames over the WebSocket; the structs in
+`internal/protocol/messages.go` are the reference.
+
+### `exec.v2`: run marker, host timestamps and PID
+
+The agent sends `"capabilities": ["exec.v2"]` in its `register` message.
+The feature is additive: a v1 backend that sends no `run_marker` gets the
+same staged script names, PowerShell input and signing input as before and
+can ignore the extra result fields.
+
+| Message | Field | Meaning |
+|---------|-------|---------|
+| `register` | `capabilities` | Optional features of this agent. |
+| `exec` | `run_marker` (optional) | Marks the host telemetry of one test run. Staged scripts are named `<marker>-*.bat` / `<marker>-*.sh`, and `# <marker>` is the first line of the PowerShell input. It is also written to the audit log. |
+| `exec_result` | `started_at`, `finished_at` | Host clock, RFC 3339 with nanoseconds, UTC. |
+| `exec_result` | `pid` | Process ID of the started shell (of `sudo` for an elevated Linux command). |
+
+A marker must match `^[a-z0-9][a-z0-9-]{3,39}$`. Anything else is refused
+with `exit_code=400` and stderr `invalid run_marker`, and the command does
+not run. The three result fields are absent when no process was started.
+
+When `exec` messages are signed, a non-empty marker is part of the signed
+bytes: `"\nrun_marker\n" + run_marker` follows the command.
+
+### Timeouts
+
+A command that the agent kills at its `timeout_seconds` returns
+`exit_code=124` and a `[TIMEOUT]` line in stderr. A command that exits by
+itself keeps its own exit code. If a background child still holds the
+output open, the agent stops collecting output shortly after the time
+limit; it does not kill that child.
 
 ## Configuration
 
