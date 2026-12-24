@@ -264,6 +264,9 @@ not run. The three result fields are absent when no process was started.
 
 When `exec` messages are signed, a non-empty marker is part of the signed
 bytes: `"\nrun_marker\n" + run_marker` follows the command.
+A signed command that contains the line `run_marker` between two line
+breaks is refused with `exit_code=401`, because its signed bytes would be
+those of a shorter command with a marker.
 
 ### Timeouts
 

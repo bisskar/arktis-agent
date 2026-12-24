@@ -107,3 +107,39 @@ func TestVerifySigStaleRejected(t *testing.T) {
 		t.Errorf("expected stale signature to be rejected")
 	}
 }
+
+func TestVerifyExecSigRefusesMovedRunMarker(t *testing.T) {
+	t.Parallel()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	signed := protocol.ExecMessage{
+		RequestID:    "abc",
+		Command:      "id",
+		ExecutorName: "bash",
+		RunMarker:    "arktis-run-1a2b3c4d",
+		SignedAt:     now.Format(time.RFC3339),
+	}
+	signed.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, protocol.SigInputExec(&signed)))
+	if err := verifyExecSig(pub, &signed, now); err != nil {
+		t.Fatalf("signed message with a marker: %v", err)
+	}
+
+	stripped, changed, moved := signed, signed, signed
+	stripped.RunMarker = ""
+	changed.RunMarker = "arktis-run-deadbeef"
+	moved.Command += protocol.RunMarkerSeparator + moved.RunMarker
+	moved.RunMarker = ""
+	for name, msg := range map[string]protocol.ExecMessage{"stripped": stripped, "changed": changed, "moved": moved} {
+		if err := verifyExecSig(pub, &msg, now); err == nil || errors.Is(err, errMissingSignature) {
+			t.Errorf("%s marker was accepted: %v", name, err)
+		}
+	}
+
+	// Without a signing key nothing is verified, as in protocol v1.
+	if err := verifyExecSig(nil, &moved, now); err != nil {
+		t.Errorf("no signing key: %v", err)
+	}
+}

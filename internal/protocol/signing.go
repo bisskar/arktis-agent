@@ -10,13 +10,19 @@ import (
 // without ambiguity.
 const SigVersion = "arktis-agent-msg-v1"
 
+// RunMarkerSeparator joins the run marker to the command in the signing
+// input of an ExecMessage.
+const RunMarkerSeparator = "\nrun_marker\n"
+
 // SigInputExec returns the canonical bytes a backend signs (and the
 // agent verifies) for an ExecMessage. The fields are joined with newlines
 // in a fixed order; any drift between sender and verifier surfaces as a
 // signature mismatch.
 //
 // A run marker is appended only when present, so the input of a message
-// without one is byte-identical to protocol v1.
+// without one is byte-identical to protocol v1. A command that itself
+// contains RunMarkerSeparator therefore signs like a shorter command with a
+// marker: a signer must not sign one, and the agent refuses it.
 func SigInputExec(m *ExecMessage) []byte {
 	input := fmt.Sprintf(
 		"%s\nexec\n%s\n%s\n%s\n%s\n%s",
@@ -28,7 +34,7 @@ func SigInputExec(m *ExecMessage) []byte {
 		m.Command,
 	)
 	if m.RunMarker != "" {
-		input += "\nrun_marker\n" + m.RunMarker
+		input += RunMarkerSeparator + m.RunMarker
 	}
 	return []byte(input)
 }

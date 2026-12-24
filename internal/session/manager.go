@@ -126,7 +126,7 @@ func (m *Manager) HandleExec(ctx context.Context, msg *protocol.ExecMessage, sen
 	// Signature gate (#9). Enforced only when --signing-pubkey-file is
 	// configured. Unsigned messages are rejected when --require-message-
 	// signature is set, otherwise allowed with a warning.
-	if err := verifySig(m.signingPubkey, protocol.SigInputExec(msg), msg.Signature, msg.SignedAt, m.now()); err != nil {
+	if err := verifyExecSig(m.signingPubkey, msg, m.now()); err != nil {
 		if errors.Is(err, errMissingSignature) && !m.requireSignature {
 			if m.signingPubkey != nil {
 				log.Printf("Warning: unsigned exec request_id=%q (--require-message-signature not set)", msg.RequestID)
