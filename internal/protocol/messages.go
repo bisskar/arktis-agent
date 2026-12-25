@@ -7,6 +7,11 @@
 // risking silent drift when fields are added or renamed.
 package protocol
 
+// CapabilityExecV2 tells the backend that the agent accepts
+// ExecMessage.RunMarker and returns StartedAt, FinishedAt and Pid on
+// ExecResultMessage.
+const CapabilityExecV2 = "exec.v2"
+
 // ---------------------------------------------------------------------------
 // Outbound messages (agent -> backend)
 // ---------------------------------------------------------------------------
@@ -22,6 +27,9 @@ type RegisterMessage struct {
 	OsFamily         string `json:"os_family"`
 	OsVersion        string `json:"os_version"`
 	AgentVersion     string `json:"agent_version"`
+
+	// Capabilities lists optional protocol features, see CapabilityExecV2.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // HeartbeatMessage keeps the connection alive.
@@ -36,6 +44,9 @@ type HeartbeatMessage struct {
 // content with C0 control chars escaped, suitable for plain-text logs
 // and SIEM ingestion that would otherwise be vulnerable to log/terminal
 // injection from third-party command output.
+//
+// StartedAt, FinishedAt (RFC3339Nano, UTC, host clock) and Pid are set
+// only when a process was started; refusals leave them empty.
 type ExecResultMessage struct {
 	Type            string  `json:"type"` // "exec_result"
 	RequestID       string  `json:"request_id"`
@@ -47,6 +58,9 @@ type ExecResultMessage struct {
 	StderrTruncated bool    `json:"stderr_truncated"`
 	ExitCode        int     `json:"exit_code"`
 	DurationSeconds float64 `json:"duration_seconds"`
+	StartedAt       string  `json:"started_at,omitempty"`
+	FinishedAt      string  `json:"finished_at,omitempty"`
+	Pid             int     `json:"pid,omitempty"`
 }
 
 // PtyOutputMessage carries PTY output back to the backend.
@@ -82,6 +96,10 @@ type AckMessage struct {
 // is false so PowerShell errors fail loudly rather than masking real
 // failures as "no output, exit 0".
 //
+// RunMarker is optional and ties the host's own telemetry to one test
+// run: it prefixes the staged script name and is the first line of the
+// PowerShell stdin. The agent refuses a malformed marker.
+//
 // Signature / SignedAt provide optional per-message authentication. When
 // the agent is started with --signing-pubkey-file, it verifies the
 // Ed25519 signature over the canonical bytes returned by SigInputExec.
@@ -94,6 +112,7 @@ type ExecMessage struct {
 	ElevationRequired  bool   `json:"elevation_required"`
 	TimeoutSeconds     int    `json:"timeout_seconds"`
 	SilencePreferences bool   `json:"silence_preferences,omitempty"`
+	RunMarker          string `json:"run_marker,omitempty"`
 	SignedAt           string `json:"signed_at,omitempty"` // RFC3339 timestamp
 	Signature          string `json:"signature,omitempty"` // base64 Ed25519 signature
 }

@@ -231,6 +231,7 @@ func (c *Client) connect(ctx context.Context) error {
 		OsFamily:         executor.DetectOsFamily(),
 		OsVersion:        executor.DetectOsVersion(),
 		AgentVersion:     getVersion(),
+		Capabilities:     []string{protocol.CapabilityExecV2},
 	}
 	if err := writeJSON(conn, reg); err != nil {
 		c.closeConn()

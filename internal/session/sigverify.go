@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
+
+	"github.com/bisskar/arktis-agent/internal/protocol"
 )
 
 // signingMaxSkew bounds how far signed_at may drift from the agent's
@@ -46,6 +49,20 @@ func LoadSigningKey(path string) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("expected Ed25519 public key, got %T", pub)
 	}
 	return ed, nil
+}
+
+// verifyExecSig checks the signature of an exec message. A signed command
+// that contains the marker separator is refused: its signing input equals
+// that of a shorter command with a run marker, so someone on the network
+// path could have moved the marker into the command.
+func verifyExecSig(pub ed25519.PublicKey, msg *protocol.ExecMessage, now time.Time) error {
+	if err := verifySig(pub, protocol.SigInputExec(msg), msg.Signature, msg.SignedAt, now); err != nil {
+		return err
+	}
+	if pub != nil && strings.Contains(msg.Command, protocol.RunMarkerSeparator) {
+		return errors.New("signed command contains the run_marker separator")
+	}
+	return nil
 }
 
 // verifySig checks an Ed25519 signature against signingInput. signedAt

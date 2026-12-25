@@ -225,6 +225,42 @@ func TestConnectDoesNotCarryProofAcrossHostReassignment(t *testing.T) {
 	}
 }
 
+func TestRegisterAdvertisesExecV2(t *testing.T) {
+	frames := make(chan []byte, 1)
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		_, frame, err := conn.ReadMessage()
+		if err != nil {
+			t.Errorf("read registration: %v", err)
+			return
+		}
+		frames <- frame
+		if err := conn.WriteJSON(protocol.AckMessage{Type: "ack", HostID: "host-1"}); err != nil {
+			t.Errorf("write ack: %v", err)
+		}
+	}))
+	defer backend.Close()
+
+	client := NewClient(&config.Config{
+		BackendURL: websocketURL(backend.URL),
+		StateDir:   t.TempDir(),
+	}, &config.State{}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), registrationTestTimeout)
+	defer cancel()
+	if err := client.connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if frame := string(<-frames); !strings.Contains(frame, `"capabilities":["exec.v2"]`) {
+		t.Fatalf("register frame does not advertise exec.v2: %s", frame)
+	}
+}
+
 func registrationServer(
 	t *testing.T,
 	ack protocol.AckMessage,
