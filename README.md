@@ -268,6 +268,17 @@ A signed command that contains the line `run_marker` between two line
 breaks is refused with `exit_code=401`, because its signed bytes would be
 those of a shorter command with a marker.
 
+### PowerShell input and antivirus software
+
+PowerShell commands go as plain text to the stdin of
+`powershell.exe -NoProfile -NonInteractive -Command -`, started with a
+space at the end of the command line. Without that space, AVG Antivirus
+(seen with version 26.12) reads part of the input inside the 64-bit
+PowerShell process, and a command longer than about 29 bytes does not run
+although it returns exit code 0. PowerShell treats both forms the same.
+With the space, AVG no longer reads stdin itself. Script block logging and
+AMSI work inside PowerShell and do not depend on it.
+
 ### Timeouts
 
 A command that the agent kills at its `timeout_seconds` returns
