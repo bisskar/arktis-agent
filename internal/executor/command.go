@@ -170,6 +170,7 @@ func buildPowerShellCmd(ctx context.Context, command, runMarker string, silenceP
 		"-NonInteractive",
 		"-Command", "-",
 	)
+	protectPowerShellStdin(cmd)
 
 	fullScript := command
 	if silencePreferences {
